@@ -9,28 +9,48 @@ from pathlib import Path
 from rich.text import Text
 
 from temps import __version__, backup, config, database, export, prompts, timesheet, tui, user_config
-from temps.timesheet import EventType
+from temps.timesheet import EventType, PunchClockError
 from temps.user_config import UserConfig
+from temps.utils import format_duration, parse_clock
 
 ERRORS = (
     database.DatabaseError,
     user_config.ConfigError,
     export.ExportError,
+    PunchClockError,
     OSError,
 )
+
+
+def clock_time(text: str) -> str:
+    """argparse type for HH:MM times."""
+    if parse_clock(text) is None:
+        raise argparse.ArgumentTypeError(f"invalid time {text!r}, expected HH:MM between 00:00 and 23:59")
+    return text.strip()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="temps",
-        description="Simple punch-clock time tracking. Starts an interactive session.",
+        description="Simple punch-clock time tracking. Run without a command for the interactive mode.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    clock_in = commands.add_parser("in", help="clock in for today (now or at TIME)")
+    clock_in.add_argument("time", nargs="?", type=clock_time, metavar="TIME", help="clock in time, HH:MM")
+    clock_out = commands.add_parser("out", help="clock out for today (now or at TIME)")
+    clock_out.add_argument("time", nargs="?", type=clock_time, metavar="TIME", help="clock out time, HH:MM")
+    status = commands.add_parser("status", help="show balance and today's status")
+    status.add_argument("-s", "--short", action="store_true", help="single line, e.g. for shell prompts")
     return parser.parse_args(argv)
 
 
+def now() -> datetime:
+    return datetime.now()
+
+
 def today() -> date:
-    return date.today()
+    return now().date()
 
 
 def write_error_log(details: str) -> Path:
@@ -250,14 +270,66 @@ def run_menu(cfg: UserConfig) -> None:
             continue
 
 
+def prepare_quietly() -> UserConfig:
+    """Startup for the non-interactive commands: backup, database check and config, without any prompts."""
+    daily_backup()
+    database.initialize()
+    if not user_config.exists():
+        raise user_config.ConfigError("No user config yet. Run `temps` once to set it up.")
+    return user_config.load()
+
+
+def print_status(cfg: UserConfig, entries: list[timesheet.Entry], short: bool) -> None:
+    stats = timesheet.summarize(entries, cfg, today())
+    line = tui.status_line(stats, timesheet.entry_for(entries, today()), today().strftime("%A") in cfg.work_days, now())
+    tui.console.print(line)
+    for entry in timesheet.stale_open_entries(entries, today()):
+        tui.warning(f"Not clocked out on {entry.date.isoformat()}: fix it via Entry - Edit.")
+
+
+def run_command(args: argparse.Namespace) -> None:
+    """Runs one of the non-interactive commands (in / out / status)."""
+    cfg = prepare_quietly()
+    entries = database.fetch_entries()
+    time = getattr(args, "time", None) or f"{now():%H:%M}"
+    if args.command == "in":
+        entry = timesheet.clock_in(entries, cfg, today(), time)
+        database.insert_entry(entry)
+        tui.success(
+            Text.assemble(
+                f"Clocked in at {entry.clock_in} · leave at ",
+                (entry.leave_at or "after midnight", f"bold {tui.ACCENT}"),
+                f" for ±0 ({format_duration(entry.expected_total_minutes)} incl. "
+                f"{format_duration(entry.break_time_minutes)} break)",
+            )
+        )
+    elif args.command == "out":
+        entry = timesheet.clock_out(entries, cfg, today(), time)
+        database.update_entry(entry)
+        balance = timesheet.summarize(database.fetch_entries(), cfg, today()).total_balance_minutes
+        tui.success(
+            Text.assemble(
+                f"Clocked out at {entry.clock_out} · worked {format_duration(entry.actual_total_minutes)} · day ",
+                tui.balance_text(entry.day_balance_minutes),
+                " · total ",
+                tui.balance_text(balance),
+            )
+        )
+    else:
+        print_status(cfg, entries, args.short)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the `temps` command. Returns the process exit code."""
-    parse_args(argv)
-    if not sys.stdin.isatty():
-        tui.failure("temps is interactive and needs to be run in a terminal.")
+    args = parse_args(argv)
+    if args.command is None and not sys.stdin.isatty():
+        tui.failure("The interactive mode needs a terminal. Use `temps in`, `temps out` or `temps status`.")
         return 2
     try:
-        run_menu(startup())
+        if args.command is not None:
+            run_command(args)
+        else:
+            run_menu(startup())
         return 0
     except KeyboardInterrupt:
         tui.console.print("\n[yellow]→ Exiting…[/yellow]")

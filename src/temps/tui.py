@@ -2,7 +2,7 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from rich import box
@@ -116,7 +116,12 @@ def entry_panel(entry: Entry, heading: str = "Entry") -> Panel:
     table = _details_table()
     table.add_row("Date", format_date(entry.date))
     table.add_row("Type", str(entry.event_type))
-    if entry.event_type is EventType.WORK:
+    if entry.is_open:
+        table.add_row(
+            "Clocked In", f"since {entry.clock_in} (incl. {format_duration(entry.break_time_minutes or 0)} break)"
+        )
+        table.add_row("Leave At", f"{entry.leave_at or 'after midnight'} for ±0")
+    elif entry.event_type is EventType.WORK:
         table.add_row(
             "Time Overview",
             f"{entry.clock_in} → {entry.clock_out} (incl. {format_duration(entry.break_time_minutes or 0)} break)",
@@ -165,6 +170,35 @@ def stats_panel(stats: Stats, user_config: UserConfig) -> Panel:
     table.add_row("Total Time Worked", format_duration(stats.total_worked_minutes))
     table.add_row("Total Time Expected", format_duration(stats.total_expected_minutes))
     return _panel(table, "Stats")
+
+
+def today_text(entry: Entry | None, is_work_day: bool, now: datetime) -> Text:
+    """Describes the state of today: not clocked in, clocked in (with leave time), done or day off."""
+    if entry is None:
+        return Text("not clocked in yet" if is_work_day else "no work day", style="dim")
+    if entry.is_open:
+        return Text.assemble(
+            "in since ",
+            (entry.clock_in, "bold"),
+            f" · {format_duration(entry.worked_minutes(now))} so far · leave ",
+            (entry.leave_at or "after midnight", f"bold {ACCENT}"),
+        )
+    if entry.event_type is EventType.WORK:
+        return Text.assemble(
+            f"done {entry.clock_in}–{entry.clock_out} ", "(", balance_text(entry.day_balance_minutes), ")"
+        )
+    return Text(f"day off ({entry.event_type})", style="dim")
+
+
+def status_line(stats: Stats, today_entry: Entry | None, is_work_day: bool, now: datetime) -> Text:
+    """One-line status, e.g. for shell prompts or menu bar tools: ⏱ +61h 30min · in since 08:12 · …"""
+    text = Text.assemble(
+        "⏱ ", balance_text(stats.total_balance_minutes), " · ", today_text(today_entry, is_work_day, now)
+    )
+    missing = [day for day in stats.missing if day != now.date()]
+    if missing:
+        text.append(f" · {len(missing)} missing", style="bold red")
+    return text
 
 
 def fill_summary(entries: list[Entry], balance_minutes: int) -> Panel:
