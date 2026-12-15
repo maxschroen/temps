@@ -127,6 +127,15 @@ def insert_entry(entry: Entry) -> None:
         connection.execute(query, [entry.uuid, *_values(entry)])
 
 
+def delete_entry(entry: Entry) -> None:
+    """Deletes an entry (matched by uuid). Raises DatabaseError if the entry does not exist."""
+    query = f"DELETE FROM {config.TABLE_NAME} WHERE uuid = ? RETURNING uuid"
+    with connect() as connection:
+        deleted = connection.execute(query, [entry.uuid]).fetchall()
+    if not deleted:
+        raise DatabaseError(f"Entry {entry.date} does not exist (anymore).")
+
+
 def update_entry(entry: Entry) -> None:
     """
     Updates an existing entry (matched by uuid). Raises DatabaseError if the entry does not exist.

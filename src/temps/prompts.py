@@ -31,6 +31,7 @@ class MenuAction(Enum):
     ENTRY_NEW = "entry_new"
     ENTRY_EDIT = "entry_edit"
     ENTRY_VIEW = "entry_view"
+    ENTRY_DELETE = "entry_delete"
     STATS_SHOW = "stats_show"
     STATS_EXPORT = "stats_export"
     CONFIG_EDIT = "config_edit"
@@ -75,6 +76,7 @@ def main_menu() -> MenuAction:
                 {"name": "Entry - New", "value": MenuAction.ENTRY_NEW},
                 {"name": "Entry - Edit", "value": MenuAction.ENTRY_EDIT},
                 {"name": "Entry - View", "value": MenuAction.ENTRY_VIEW},
+                {"name": "Entry - Delete", "value": MenuAction.ENTRY_DELETE},
                 Separator(),
                 {"name": "Stats - Show", "value": MenuAction.STATS_SHOW},
                 {"name": "Stats - Export", "value": MenuAction.STATS_EXPORT},

@@ -132,3 +132,14 @@ def test_known_errors_are_printed(monkeypatch, console):
     monkeypatch.setattr(cli, "startup", broken)
     assert cli.main([]) == 1
     assert "broken database" in console.export_text()
+
+
+def test_delete_needs_confirmation(user_cfg, console, answers):
+    database.initialize()
+    database.insert_entry(timesheet.new_entry(date(2025, 5, 1), EventType.VACATION, user_cfg))
+    database.insert_entry(timesheet.new_entry(date(2025, 5, 2), EventType.VACATION, user_cfg))
+    # Decline the first deletion, then delete 2025-05-02
+    answers += [date(2025, 5, 1), False, True, date(2025, 5, 2), True, False]
+    cli.delete_entries()
+    assert [entry.date for entry in database.fetch_entries()] == [date(2025, 5, 1)]
+    assert not answers

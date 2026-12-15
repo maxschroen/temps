@@ -140,6 +140,20 @@ def view_entries() -> None:
             return
 
 
+def delete_entries() -> None:
+    while True:
+        tui.screen("Delete entry")
+        entry = select_entry("Delete entry", load_entries())
+        if entry is None:
+            return
+        tui.console.print(tui.entry_panel(entry))
+        if prompts.confirm("Delete this entry? This cannot be undone (except via res/backups/).", default=False):
+            with tui.status("Deleting entry", "Deleted entry", "Failed to delete entry"):
+                database.delete_entry(entry)
+        if not prompts.confirm("Do you want to delete another entry?"):
+            return
+
+
 def show_stats(cfg: UserConfig) -> None:
     tui.screen("Show stats")
     stats = timesheet.summarize(load_entries(), cfg, today())
@@ -191,6 +205,8 @@ def run_menu(cfg: UserConfig) -> None:
                     edit_entries(cfg)
                 case prompts.MenuAction.ENTRY_VIEW:
                     view_entries()
+                case prompts.MenuAction.ENTRY_DELETE:
+                    delete_entries()
                 case prompts.MenuAction.STATS_SHOW:
                     show_stats(cfg)
                 case prompts.MenuAction.STATS_EXPORT:
