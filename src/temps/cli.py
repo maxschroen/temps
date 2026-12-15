@@ -8,7 +8,7 @@ from pathlib import Path
 
 from rich.text import Text
 
-from temps import __version__, config, database, export, prompts, timesheet, tui, user_config
+from temps import __version__, backup, config, database, export, prompts, timesheet, tui, user_config
 from temps.timesheet import EventType
 from temps.user_config import UserConfig
 
@@ -42,9 +42,20 @@ def write_error_log(details: str) -> Path:
     return path
 
 
+def daily_backup() -> None:
+    """Creates today's backup. A failing backup is reported but does not stop temps."""
+    try:
+        backup.create_daily_backup(today())
+    except OSError as e:
+        tui.warning(f"Could not create today's backup in {backup.backup_dir()}: {e}")
+
+
 def startup() -> UserConfig:
-    """Validates (or creates) the database and loads (or creates on first launch) the user config."""
+    """
+    Backs up and validates (or creates) the database and loads (or creates on first launch) the user config.
+    """
     tui.screen()
+    daily_backup()
     with tui.status("Validating database", "Validated database", "Failed to validate database"):
         database.initialize()
     if not user_config.exists():
