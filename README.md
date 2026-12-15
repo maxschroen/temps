@@ -18,6 +18,8 @@
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [How To Use](#how-to-use)
+- [How It Works](#how-it-works)
+- [Development](#development)
 
 ## Limitations
 This tool has certain limitations due to the way it was designed to accomodate my personal time-tracking needs, including the following:
@@ -35,23 +37,27 @@ This tool has certain limitations due to the way it was designed to accomodate m
 
 ## Changelog
 
-#### v1.0
-- Initial release
+#### v1.1.0
+- Restructured into a `temps` package (`src/temps/`) with tests; run it via `uv run temps` (`uv run main.py` keeps working)
+- New terminal UI based on [rich](https://github.com/Textualize/rich); press `Esc` in any workflow to go back to the main menu
+- Fixed: editing a vacation / holiday / sick leave entry into a work entry failed (balance was computed from an empty value)
+- Fixed: editing an entry did not update its break time and did not preselect the current event type
+- Fixed: editing the configuration removed config keys unknown to temps
+- Fixed: negative balances were displayed wrongly (e.g. -75 min as "-2h 45min")
+- Fixed: "Stats - Show" crashed when there were no entries yet
+- Fixed: wrong / inconsistent validation messages for weekly hours and daily break
+- Fixed: overlapping spinners during the export
+- A database with an unexpected structure is never touched anymore: temps exports a CSV copy and stops instead of suggesting to delete it
+- The config file is written atomically; names may contain non-ASCII characters
+- Total times are shown in hours (e.g. "2,695h 15min") instead of approximate years / months / weeks
+- Excel export: real date cells, a "Day" column and the balance in minutes; pandas is no longer required
 
 <details>
   <summary>Older Versions</summary>
-  <h4>No older versions available.</h4>
-  <!-- <ul>
-    <li>Removed Pylette dependency
-      <ul>
-        <li>Image color extraction implemented via K-Means-Clustering (initially seemd counterintuitive but results are of higher visual quality than those from median cut)</li>
-      </ul>
-    </li>
-  </ul>
-  <h4>v0.0</h4>
+  <h4>v1.0</h4>
   <ul>
     <li>Initial release</li>
-  </ul> -->
+  </ul>
 </details>
 
 ## Requirements
@@ -83,8 +89,8 @@ To run the script, simply navigate to the root of the repository after performin
 ```bash
 # Navigate to project directory
 cd <PATH/TO/GITHUB_REPO>/temps
-# Run main.py file
-uv run main.py
+# Start temps
+uv run temps
 ```
 
 The script will give you prompts to walk you through the process.
@@ -94,10 +100,41 @@ In case you want to make the utility available via a one-word command, follow th
 
 1. Create alias for application by pasting the following into your shell config (.zshrc, .bashrc, etc.)
   ```bash
-  alias temps='uv run --directory=<PATH/TO/GITHUB/REPO>/temps main.py' # replace with your own path
+  alias temps='uv run --directory=<PATH/TO/GITHUB/REPO>/temps temps' # replace with your own path
   ```
 
 2. Quit and reopen your shell or set the shell config active via following command:
 ```bash
 source <YOUR_SHELL_CONFIG> # replace with your own file path e.g. ~/.zshrc or ~/.bashrc
+```
+
+Existing aliases using `main.py` keep working.
+
+## How It Works
+- **Entries**: one per day. A work entry stores clock in / clock out; the break is accounted for by expecting more time at work (40h / 5 days + 45min break = 8h 45min between clock in and clock out), not by subtracting it from the clocked time.
+- **Balance**: work days count `clocked - expected`, overtime compensation days count `-expected`, vacation / holidays / sick leave are neutral. Every entry stores its own expected minutes, so changing the configuration never changes past entries.
+- **Missing entries**: configured work days between the start date and today without an entry.
+- **Data**: `res/temps.duckdb` (entries) and `res/user_config.json` (configuration) in the repository folder, both gitignored. Exports go to `out/`, error logs of unexpected errors to `logs/`. Set `TEMPS_HOME` to use a different folder containing `res/`, `out/` and `logs/`.
+
+### Project Structure
+```
+src/temps/
+├── cli.py          # startup, main menu and workflows; turns errors into messages and exit codes
+├── prompts.py      # InquirerPy prompts and input validation
+├── tui.py          # rich output: title, spinners, entry / config / stats panels
+├── timesheet.py    # domain logic: entries, balances, missing dates, stats
+├── database.py     # DuckDB persistence and schema validation
+├── user_config.py  # user configuration (JSON)
+├── export.py       # Excel timesheet export
+├── config.py       # static values and data locations
+└── utils.py        # parsing / formatting helpers
+tests/              # pytest suite, never touches res/
+```
+
+## Development
+```bash
+uv sync                  # install runtime + dev dependencies
+uv run pytest            # tests
+uv run ruff check .      # lint
+uv run ruff format .     # format
 ```
