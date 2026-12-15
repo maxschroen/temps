@@ -262,15 +262,13 @@ def dashboard(entries: list[Entry], user_config: UserConfig, now: datetime) -> P
         warnings.append(
             Text.assemble(
                 (f"⚠ {len(missing)} missing {'entry' if len(missing) == 1 else 'entries'}", "bold red"),
-                f" since {missing[0].isoformat()} · use ",
-                ("Entry - Fill Missing", "bold"),
+                f" since {missing[0].isoformat()}",
+                (" → Fill Missing", "dim"),
             )
         )
     for entry in stale_open_entries(entries, today):
         warnings.append(
-            Text.assemble(
-                (f"⚠ Not clocked out on {entry.date.isoformat()}", "bold red"), " · use ", ("Entry - Edit", "bold")
-            )
+            Text.assemble((f"⚠ Not clocked out on {entry.date.isoformat()}", "bold red"), (" → Entry - Edit", "dim"))
         )
     if warnings:
         table.add_row("", "")

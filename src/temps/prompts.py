@@ -117,6 +117,7 @@ def entry_dates(dates: list[date]) -> list[date]:
             "choices": [{"name": f"{day.isoformat()}  {day:%a}", "value": day} for day in dates],
             "validate": lambda selected: len(selected) > 0,
             "invalid_message": "Select at least one date (Space to toggle, Ctrl+A to select all).",
+            "transformer": lambda selected: f"{len(selected)} {'date' if len(selected) == 1 else 'dates'}",
             "border": True,
             "show_cursor": False,
             "cycle": True,
