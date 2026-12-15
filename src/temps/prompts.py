@@ -29,6 +29,7 @@ class GoBack(Exception):  # noqa: N818 - control flow signal, not an error
 
 class MenuAction(Enum):
     ENTRY_NEW = "entry_new"
+    ENTRY_FILL = "entry_fill"
     ENTRY_EDIT = "entry_edit"
     ENTRY_VIEW = "entry_view"
     ENTRY_DELETE = "entry_delete"
@@ -74,6 +75,7 @@ def main_menu() -> MenuAction:
             "message": "Select an option:",
             "choices": [
                 {"name": "Entry - New", "value": MenuAction.ENTRY_NEW},
+                {"name": "Entry - Fill Missing", "value": MenuAction.ENTRY_FILL},
                 {"name": "Entry - Edit", "value": MenuAction.ENTRY_EDIT},
                 {"name": "Entry - View", "value": MenuAction.ENTRY_VIEW},
                 {"name": "Entry - Delete", "value": MenuAction.ENTRY_DELETE},
@@ -102,6 +104,24 @@ def entry_date(dates: list[date], message: str) -> date:
             "border": True,
             "cycle": True,
             "long_instruction": f"Type to filter · ↑↓ to move · Enter to select · {BACK_HINT}",
+        }
+    )
+
+
+def entry_dates(dates: list[date]) -> list[date]:
+    """Multi date selection (checkbox), shown in the given order."""
+    return ask(
+        {
+            "type": "checkbox",
+            "message": f"Select the dates to fill ({len(dates)} missing):",
+            "choices": [{"name": f"{day.isoformat()}  {day:%a}", "value": day} for day in dates],
+            "validate": lambda selected: len(selected) > 0,
+            "invalid_message": "Select at least one date (Space to toggle, Ctrl+A to select all).",
+            "border": True,
+            "show_cursor": False,
+            "cycle": True,
+            "max_height": "60%",
+            "long_instruction": f"Space to toggle · Ctrl+A select all · Ctrl+R invert · Enter to confirm · {BACK_HINT}",
         }
     )
 

@@ -27,7 +27,7 @@ def answers(monkeypatch):
             raise prompts.GoBack
         return value
 
-    for name in ("entry_date", "event_type", "clock_times", "confirm", "main_menu", "user_config"):
+    for name in ("entry_date", "entry_dates", "event_type", "clock_times", "confirm", "main_menu", "user_config"):
         monkeypatch.setattr(prompts, name, answer)
     return queue
 
@@ -143,3 +143,26 @@ def test_delete_needs_confirmation(user_cfg, console, answers):
     cli.delete_entries()
     assert [entry.date for entry in database.fetch_entries()] == [date(2025, 5, 1)]
     assert not answers
+
+
+def test_fill_missing_adds_all_selected_dates(user_cfg, console, answers, monkeypatch):
+    monkeypatch.setattr(cli, "today", lambda: date(2025, 5, 7))
+    database.initialize()
+    database.insert_entry(timesheet.new_entry(date(2025, 5, 2), EventType.WORK, user_cfg, "07:45", "16:30"))
+    selected = [date(2025, 5, 6), date(2025, 5, 5)]
+    answers += [selected, EventType.WORK, ("07:45", "16:45"), True]
+    cli.fill_missing(user_cfg)
+    entries = database.fetch_entries()
+    assert [entry.date for entry in entries] == [date(2025, 5, 2), date(2025, 5, 5), date(2025, 5, 6)]
+    assert all(entry.day_balance_minutes == 15 for entry in entries[1:])
+    text = console.export_text()
+    assert "+30min" in text and "2025-05-05 → 2025-05-06" in text
+    assert not answers
+
+
+def test_fill_missing_can_be_declined(user_cfg, console, answers, monkeypatch):
+    monkeypatch.setattr(cli, "today", lambda: date(2025, 5, 2))
+    database.initialize()
+    answers += [[date(2025, 5, 1), date(2025, 5, 2)], EventType.VACATION, False]
+    cli.fill_missing(user_cfg)
+    assert database.fetch_entries() == []

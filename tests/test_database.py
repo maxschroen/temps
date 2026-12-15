@@ -88,3 +88,14 @@ def test_delete_entry(user_cfg):
     assert [entry.uuid for entry in database.fetch_entries()] == [keep.uuid]
     with pytest.raises(database.DatabaseError, match="does not exist"):
         database.delete_entry(remove)
+
+
+def test_insert_entries_is_all_or_nothing(user_cfg):
+    database.initialize()
+    database.insert_entry(timesheet.new_entry(date(2025, 6, 3), EventType.VACATION, user_cfg))
+    batch = [timesheet.new_entry(day, EventType.VACATION, user_cfg) for day in (DAY, date(2025, 6, 3))]
+    with pytest.raises(database.DatabaseError):
+        database.insert_entries(batch)  # second date already exists
+    assert [entry.date for entry in database.fetch_entries()] == [date(2025, 6, 3)]
+    database.insert_entries(batch[:1])
+    assert len(database.fetch_entries()) == 2

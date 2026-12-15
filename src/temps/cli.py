@@ -84,13 +84,42 @@ def add_entries(cfg: UserConfig) -> None:
             return
         entry_date = prompts.entry_date(list(reversed(missing)), f"Select an entry date ({len(missing)} missing):")
         event_type = prompts.event_type()
-        clock_in, clock_out = prompts.clock_times() if event_type is EventType.WORK else (None, None)
+        clock_in, clock_out = ask_clock_times(event_type, entries)
         entry = timesheet.new_entry(entry_date, event_type, cfg, clock_in, clock_out)
         with tui.status("Adding new entry", "Added new entry", "Failed to add new entry"):
             database.insert_entry(entry)
         tui.console.print(tui.entry_panel(entry, "New Entry"))
         if not prompts.confirm("Do you want to add another entry?"):
             return
+
+
+def ask_clock_times(event_type: EventType, entries: list[timesheet.Entry]) -> tuple[str | None, str | None]:
+    """Asks for clock times of work entries, suggesting the user's usual times. (None, None) for other types."""
+    if event_type is not EventType.WORK:
+        return None, None
+    return prompts.clock_times(*timesheet.usual_times(entries))
+
+
+def fill_missing(cfg: UserConfig) -> None:
+    """Adds entries of the same type (and times) for several missing dates at once."""
+    tui.screen("Fill missing entries")
+    entries = load_entries()
+    missing = timesheet.missing_dates(cfg, {entry.date for entry in entries}, today())
+    if not missing:
+        tui.success("Entries are up-to-date. There are currently no missing entries.")
+        prompts.press_enter()
+        return
+    dates = sorted(prompts.entry_dates(list(reversed(missing))))
+    event_type = prompts.event_type()
+    clock_in, clock_out = ask_clock_times(event_type, entries)
+    new_entries = [timesheet.new_entry(day, event_type, cfg, clock_in, clock_out) for day in dates]
+    balance = sum(entry.day_balance_minutes or 0 for entry in new_entries)
+    tui.console.print(tui.fill_summary(new_entries, balance))
+    if not prompts.confirm(f"Add these {len(new_entries)} entries?", default=True):
+        return
+    with tui.status(f"Adding {len(new_entries)} entries", f"Added {len(new_entries)} entries", "Failed to add entries"):
+        database.insert_entries(new_entries)
+    prompts.press_enter()
 
 
 def select_entry(heading: str, entries: list[timesheet.Entry]) -> timesheet.Entry | None:
@@ -201,6 +230,8 @@ def run_menu(cfg: UserConfig) -> None:
             match action:
                 case prompts.MenuAction.ENTRY_NEW:
                     add_entries(cfg)
+                case prompts.MenuAction.ENTRY_FILL:
+                    fill_missing(cfg)
                 case prompts.MenuAction.ENTRY_EDIT:
                     edit_entries(cfg)
                 case prompts.MenuAction.ENTRY_VIEW:

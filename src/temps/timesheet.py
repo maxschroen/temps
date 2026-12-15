@@ -162,6 +162,22 @@ def missing_dates(user_config: UserConfig, existing: set[date], today: date) -> 
     return [day for day in candidates if day.strftime("%A") in user_config.work_days and day not in existing]
 
 
+def usual_times(entries: list[Entry], recent: int = 40) -> tuple[str | None, str | None]:
+    """
+    Returns the most common clock in and clock out time of the most recent completed work entries, used as
+    defaults for new entries. (None, None) if there are no work entries yet.
+    """
+    work = sorted(
+        (entry for entry in entries if entry.event_type is EventType.WORK and entry.clock_in and entry.clock_out),
+        key=lambda entry: entry.date,
+    )[-recent:]
+    if not work:
+        return None, None
+    clock_in = Counter(entry.clock_in for entry in work).most_common(1)[0][0]
+    clock_out = Counter(entry.clock_out for entry in work).most_common(1)[0][0]
+    return clock_in, clock_out
+
+
 @dataclass
 class Stats:
     total_entries: int

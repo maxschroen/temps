@@ -167,6 +167,20 @@ def stats_panel(stats: Stats, user_config: UserConfig) -> Panel:
     return _panel(table, "Stats")
 
 
+def fill_summary(entries: list[Entry], balance_minutes: int) -> Panel:
+    """Summary of entries about to be added by "Fill Missing"."""
+    first = entries[0]
+    table = _details_table()
+    table.add_row("Entries", str(len(entries)))
+    table.add_row("Dates", f"{entries[0].date.isoformat()} → {entries[-1].date.isoformat()}")
+    table.add_row("Type", str(first.event_type))
+    if first.event_type is EventType.WORK:
+        table.add_row("Times", f"{first.clock_in} → {first.clock_out}")
+    if first.event_type in (EventType.WORK, EventType.OVERTIME_COMPENSATION):
+        table.add_row("Balance Change", balance_text(balance_minutes))
+    return _panel(table, "Fill Missing")
+
+
 def missing_dates_text(dates: list[date]) -> Text:
     text = Text()
     for day in dates:
