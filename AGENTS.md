@@ -19,6 +19,7 @@ uv run temps                # start the app (interactive, needs a terminal)
 - To try changes against real data, copy `res/` into a temp directory and run with `TEMPS_HOME=<that directory>`.
 - Keep the database schema (`config.TABLE_SCHEMA`) and the stored `event_type` values (`timesheet.EventType`) unchanged. A schema change needs an explicit, non-destructive migration.
 - `user_config.json` may contain keys temps does not use (e.g. `retirement_date`); they must survive saving. `expected_daily_total_minutes` is derived but still written for compatibility with v1.0.
+- `backup.py` copies both files to `res/backups/<date>/` on startup. Its rotation must only ever delete directories named `YYYY-MM-DD` inside `res/backups/`.
 - Do not upgrade `duckdb` casually: a newer version may write a storage format older versions cannot read.
 
 ## Constraints that are easy to break
@@ -26,6 +27,9 @@ uv run temps                # start the app (interactive, needs a terminal)
 - **Errors are exceptions, not exits.** Modules raise their own error types (`DatabaseError`, `ConfigError`, `ExportError`); only `cli.py` prints them and turns them into exit codes (0 ok, 1 error, 2 not a terminal, 130 Ctrl+C). New error types must be added to `cli.ERRORS`. Unexpected exceptions are written to `logs/`.
 - **Esc / Ctrl+Z go back to the menu**: `prompts.ask` raises `GoBack`, which `cli.run_menu` catches. Only the main menu and the first-launch config prompts are mandatory.
 - Validators passed to InquirerPy must return a bool and never raise.
+- `temps in` / `out` / `status` must never prompt and must work without a terminal (shell prompts, menu bar tools).
+- A work entry without `clock_out` is "open" (clocked in). Open entries are excluded from balances and time totals; code summing entries must handle `actual_total_minutes` / `day_balance_minutes` being `None`.
+- Use `cli.now()` / `cli.today()` instead of `datetime.now()` in workflows so tests can control the time.
 - Expected minutes are stored per entry. Editing an entry uses the entry's `expected_total_minutes_work_default` and break, not the current config.
 - `uv run main.py` is used by existing shell aliases; keep `main.py` as a thin wrapper around `temps.cli.main`.
 
