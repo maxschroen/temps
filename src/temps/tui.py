@@ -13,7 +13,16 @@ from rich.table import Table
 from rich.text import Text
 
 from temps import __version__
-from temps.timesheet import Entry, EventType, Stats
+from temps.timesheet import (
+    Entry,
+    EventType,
+    Stats,
+    balance_trend,
+    entry_for,
+    stale_open_entries,
+    summarize,
+    week_progress,
+)
 from temps.user_config import UserConfig
 from temps.utils import format_balance, format_duration, format_hours
 
@@ -199,6 +208,75 @@ def status_line(stats: Stats, today_entry: Entry | None, is_work_day: bool, now:
     if missing:
         text.append(f" · {len(missing)} missing", style="bold red")
     return text
+
+
+SPARK_BLOCKS = "▁▂▃▄▅▆▇█"
+
+
+def sparkline(values: list[int]) -> Text:
+    """Renders values as a block sparkline; the last value is highlighted."""
+    if not values:
+        return Text()
+    low, high = min(values), max(values)
+    span = high - low or 1
+    blocks = [SPARK_BLOCKS[round((value - low) / span * (len(SPARK_BLOCKS) - 1))] for value in values]
+    return Text.assemble(("".join(blocks[:-1]), "dim"), (blocks[-1], f"bold {ACCENT}"))
+
+
+def progress_bar(done: int, total: int, width: int = 24) -> Text:
+    """A bar like ████████░░░░ that turns green once the total is reached."""
+    ratio = min(done / total, 1.0) if total else 1.0
+    filled = round(ratio * width)
+    style = "bold green" if total and done >= total else ACCENT
+    return Text.assemble(("█" * filled, style), ("░" * (width - filled), "dim"))
+
+
+def dashboard(entries: list[Entry], user_config: UserConfig, now: datetime) -> Panel:
+    """Overview shown above the main menu and by `temps status`: balance, week progress, today, warnings."""
+    today = now.date()
+    stats = summarize(entries, user_config, today)
+    table = _details_table()
+
+    trend = balance_trend(entries, today)
+    table.add_row(
+        "Balance",
+        Text.assemble(
+            balance_text(stats.total_balance_minutes), "   ", sparkline(trend), (f"  last {len(trend)} weeks", "dim")
+        ),
+    )
+    worked, target = week_progress(entries, user_config, now)
+    table.add_row(
+        "This Week",
+        Text.assemble(
+            progress_bar(worked, target),
+            f"  {format_duration(worked)} / {format_duration(target)}",
+            (f"  ({worked / target * 100:.0f}%)" if target else "", "dim"),
+        ),
+    )
+    is_work_day = today.strftime("%A") in user_config.work_days
+    table.add_row("Today", today_text(entry_for(entries, today), is_work_day, now))
+
+    warnings = []
+    missing = [day for day in stats.missing if day != today]
+    if missing:
+        warnings.append(
+            Text.assemble(
+                (f"⚠ {len(missing)} missing {'entry' if len(missing) == 1 else 'entries'}", "bold red"),
+                f" since {missing[0].isoformat()} · use ",
+                ("Entry - Fill Missing", "bold"),
+            )
+        )
+    for entry in stale_open_entries(entries, today):
+        warnings.append(
+            Text.assemble(
+                (f"⚠ Not clocked out on {entry.date.isoformat()}", "bold red"), " · use ", ("Entry - Edit", "bold")
+            )
+        )
+    if warnings:
+        table.add_row("", "")
+        for warning_text in warnings:
+            table.add_row("", warning_text)
+    return _panel(table, f"Hi, {user_config.name.split()[0]}" if user_config.name.strip() else "Dashboard")
 
 
 def fill_summary(entries: list[Entry], balance_minutes: int) -> Panel:

@@ -245,6 +245,7 @@ def run_menu(cfg: UserConfig) -> None:
     """Shows the main menu until the user exits. Esc inside a workflow returns to the menu."""
     while True:
         tui.screen()
+        tui.console.print(tui.dashboard(database.fetch_entries(), cfg, now()))
         action = prompts.main_menu()
         try:
             match action:
@@ -280,6 +281,10 @@ def prepare_quietly() -> UserConfig:
 
 
 def print_status(cfg: UserConfig, entries: list[timesheet.Entry], short: bool) -> None:
+    if not short:
+        tui.console.print(tui.title())
+        tui.console.print(tui.dashboard(entries, cfg, now()))
+        return
     stats = timesheet.summarize(entries, cfg, today())
     line = tui.status_line(stats, timesheet.entry_for(entries, today()), today().strftime("%A") in cfg.work_days, now())
     tui.console.print(line)

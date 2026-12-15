@@ -231,6 +231,35 @@ def stale_open_entries(entries: list[Entry], today: date) -> list[Entry]:
     return [entry for entry in entries if entry.is_open and entry.date < today]
 
 
+def week_progress(entries: list[Entry], user_config: UserConfig, now: datetime) -> tuple[int, int]:
+    """
+    Returns (clocked minutes, target minutes) for the current week (Monday - Sunday), including the time since
+    clocking in for an open entry of today. Work days without an entry count with the default expected minutes;
+    days off (vacation, holidays, sick leave, overtime compensation) do not count towards the target.
+    """
+    monday = now.date() - timedelta(days=now.weekday())
+    week = [monday + timedelta(days=offset) for offset in range(7)]
+    by_date = {entry.date: entry for entry in entries if monday <= entry.date <= week[-1]}
+    worked = sum(entry.worked_minutes(now) for entry in by_date.values() if entry.event_type is EventType.WORK)
+    target = 0
+    for day in week:
+        entry = by_date.get(day)
+        if entry is None:
+            if day.strftime("%A") in user_config.work_days:
+                target += round(user_config.expected_daily_total_minutes)
+        elif entry.event_type is EventType.WORK:
+            target += entry.expected_total_minutes or 0
+    return worked, target
+
+
+def balance_trend(entries: list[Entry], today: date, weeks: int = 12) -> list[int]:
+    """Cumulative balance at the end of each of the last `weeks` weeks (the last value is the current balance)."""
+    current_sunday = today + timedelta(days=6 - today.weekday())
+    ends = [current_sunday - timedelta(weeks=offset) for offset in reversed(range(weeks))]
+    closed = [entry for entry in entries if not entry.is_open]
+    return [sum(entry.day_balance_minutes or 0 for entry in closed if entry.date <= end) for end in ends]
+
+
 def usual_times(entries: list[Entry], recent: int = 40) -> tuple[str | None, str | None]:
     """
     Returns the most common clock in and clock out time of the most recent completed work entries, used as
