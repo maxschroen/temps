@@ -1,13 +1,41 @@
 [project]
 name = "temps"
-version = "1.0.0"
+version = "1.1.0"
+description = "A simple CLI punch-clock time tracker that keeps track of your overtime balance."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "maxschroen" }]
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.3.0",
     "inquirerpy>=0.3.4",
     "openpyxl>=3.1.5",
-    "pandas>=2.3.0",
+    "rich>=13.7",
 ]
 
-[[tool.uv.index]]
-url = "https://artifactory.bayer.com/artifactory/api/pypi/veeva-pypi-all-libraries/simple"
+[project.urls]
+Repository = "https://github.com/maxschroen/temps"
+
+[project.scripts]
+temps = "temps.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.15",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

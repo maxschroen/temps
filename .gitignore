@@ -178,3 +178,4 @@ out/
 res/user_config.json
 res/temps.duckdb
 .DS_Store
+logs/

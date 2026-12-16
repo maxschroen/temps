@@ -1,0 +1,217 @@
+"""Command line interface: startup, the main menu loop and the entry / stats / config workflows."""
+
+import argparse
+import sys
+import traceback
+from datetime import date, datetime
+from pathlib import Path
+
+from rich.text import Text
+
+from temps import __version__, config, database, export, prompts, timesheet, tui, user_config
+from temps.timesheet import EventType
+from temps.user_config import UserConfig
+
+ERRORS = (
+    database.DatabaseError,
+    user_config.ConfigError,
+    export.ExportError,
+    OSError,
+)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="temps",
+        description="Simple punch-clock time tracking. Starts an interactive session.",
+    )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
+    return parser.parse_args(argv)
+
+
+def today() -> date:
+    return date.today()
+
+
+def write_error_log(details: str) -> Path:
+    """Writes details of an unexpected error to logs/error_<timestamp>.log and returns the path."""
+    directory = config.log_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"error_{datetime.now():%Y%m%d_%H%M%S}.log"
+    path.write_text(f"{datetime.now().isoformat()} - temps {__version__}\n{details}", encoding="utf-8")
+    return path
+
+
+def startup() -> UserConfig:
+    """Validates (or creates) the database and loads (or creates on first launch) the user config."""
+    tui.screen()
+    with tui.status("Validating database", "Validated database", "Failed to validate database"):
+        database.initialize()
+    if not user_config.exists():
+        tui.warning("User config not found, let's create one.")
+        tui.console.print()
+        user_config.save(prompts.user_config())
+        tui.success("Created user configuration.")
+        prompts.press_enter()
+    with tui.status("Loading user configuration", "Loaded user configuration", "Failed to load user configuration"):
+        return user_config.load()
+
+
+def load_entries() -> list[timesheet.Entry]:
+    with tui.status("Loading entries", "Loaded entries", "Failed to load entries"):
+        return database.fetch_entries()
+
+
+def add_entries(cfg: UserConfig) -> None:
+    while True:
+        tui.screen("Add new entry")
+        entries = load_entries()
+        missing = timesheet.missing_dates(cfg, {entry.date for entry in entries}, today())
+        if not missing:
+            tui.success("Entries are up-to-date. There are currently no missing entries.")
+            prompts.press_enter()
+            return
+        entry_date = prompts.entry_date(list(reversed(missing)), f"Select an entry date ({len(missing)} missing):")
+        event_type = prompts.event_type()
+        clock_in, clock_out = prompts.clock_times() if event_type is EventType.WORK else (None, None)
+        entry = timesheet.new_entry(entry_date, event_type, cfg, clock_in, clock_out)
+        with tui.status("Adding new entry", "Added new entry", "Failed to add new entry"):
+            database.insert_entry(entry)
+        tui.console.print(tui.entry_panel(entry, "New Entry"))
+        if not prompts.confirm("Do you want to add another entry?"):
+            return
+
+
+def select_entry(heading: str, entries: list[timesheet.Entry]) -> timesheet.Entry | None:
+    """Lets the user pick an existing entry (newest first). Returns None if there are no entries."""
+    if not entries:
+        tui.warning("No entries yet. Once you have added entries, they will be shown here.")
+        prompts.press_enter()
+        return None
+    by_date = {entry.date: entry for entry in entries}
+    selected = prompts.entry_date(sorted(by_date, reverse=True), "Select an entry:")
+    tui.screen(heading)
+    return by_date[selected]
+
+
+def edit_entries(cfg: UserConfig) -> None:
+    while True:
+        tui.screen("Edit entry")
+        entry = select_entry("Edit entry", load_entries())
+        if entry is None:
+            return
+        tui.console.print(tui.entry_panel(entry))
+        if not prompts.confirm("Do you want to edit this entry?", default=True):
+            continue
+        event_type = prompts.event_type(current=entry.event_type)
+        clock_in, clock_out = (
+            prompts.clock_times(entry.clock_in, entry.clock_out) if event_type is EventType.WORK else (None, None)
+        )
+        updated = timesheet.edited_entry(entry, event_type, cfg, clock_in, clock_out)
+        with tui.status("Updating entry", "Updated entry", "Failed to update entry"):
+            database.update_entry(updated)
+        tui.console.print(tui.entry_panel(updated, "Updated Entry"))
+        if not prompts.confirm("Do you want to edit another entry?"):
+            return
+
+
+def view_entries() -> None:
+    entries = None
+    while True:
+        tui.screen("View entry")
+        if entries is None:
+            entries = load_entries()
+        entry = select_entry("View entry", entries)
+        if entry is None:
+            return
+        tui.console.print(tui.entry_panel(entry))
+        if not prompts.confirm("Do you want to view another entry?"):
+            return
+
+
+def show_stats(cfg: UserConfig) -> None:
+    tui.screen("Show stats")
+    stats = timesheet.summarize(load_entries(), cfg, today())
+    tui.console.print()
+    tui.console.print(tui.stats_panel(stats, cfg))
+    if stats.missing and prompts.confirm(f"Show missing entries ({len(stats.missing)})?"):
+        tui.console.print(tui.missing_dates_text(stats.missing))
+    prompts.press_enter()
+
+
+def export_stats(cfg: UserConfig) -> None:
+    tui.screen("Export stats")
+    entries = load_entries()
+    stats = timesheet.summarize(entries, cfg, today())
+    with tui.status("Exporting timesheet", "Exported timesheet", "Failed to export timesheet"):
+        path = export.export_timesheet(entries, cfg, stats, config.output_dir())
+    tui.console.print(Text.assemble("  ", tui.file_link(path)))
+    prompts.press_enter()
+
+
+def edit_config(cfg: UserConfig) -> UserConfig:
+    """Shows the config and lets the user edit it. Returns the (possibly updated) config."""
+    tui.screen("Edit config")
+    tui.console.print(tui.config_panel(cfg))
+    if not prompts.confirm("Do you want to edit this configuration?"):
+        return cfg
+    tui.screen("Edit config")
+    updated = prompts.user_config(cfg)
+    with tui.status("Saving configuration", "Saved configuration", "Failed to save configuration"):
+        user_config.save(updated)
+        updated = user_config.load()
+    tui.console.print(
+        Text("Changes apply to new entries only; existing entries keep their expected times.", style="dim")
+    )
+    prompts.press_enter()
+    return updated
+
+
+def run_menu(cfg: UserConfig) -> None:
+    """Shows the main menu until the user exits. Esc inside a workflow returns to the menu."""
+    while True:
+        tui.screen()
+        action = prompts.main_menu()
+        try:
+            match action:
+                case prompts.MenuAction.ENTRY_NEW:
+                    add_entries(cfg)
+                case prompts.MenuAction.ENTRY_EDIT:
+                    edit_entries(cfg)
+                case prompts.MenuAction.ENTRY_VIEW:
+                    view_entries()
+                case prompts.MenuAction.STATS_SHOW:
+                    show_stats(cfg)
+                case prompts.MenuAction.STATS_EXPORT:
+                    export_stats(cfg)
+                case prompts.MenuAction.CONFIG_EDIT:
+                    cfg = edit_config(cfg)
+                case prompts.MenuAction.EXIT:
+                    return
+        except prompts.GoBack:
+            continue
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the `temps` command. Returns the process exit code."""
+    parse_args(argv)
+    if not sys.stdin.isatty():
+        tui.failure("temps is interactive and needs to be run in a terminal.")
+        return 2
+    try:
+        run_menu(startup())
+        return 0
+    except KeyboardInterrupt:
+        tui.console.print("\n[yellow]→ Exiting…[/yellow]")
+        return 130
+    except ERRORS as e:
+        tui.failure(str(e))
+        return 1
+    except Exception:
+        path = write_error_log(traceback.format_exc())
+        tui.failure(Text.assemble("An unexpected error occurred. Details: ", tui.file_link(path)))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

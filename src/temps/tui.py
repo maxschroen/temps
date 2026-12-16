@@ -1,0 +1,175 @@
+"""Terminal output: title, status spinners, messages and the entry / config / stats panels (rich based)."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.style import Style
+from rich.table import Table
+from rich.text import Text
+
+from temps import __version__
+from temps.timesheet import Entry, EventType, Stats
+from temps.user_config import UserConfig
+from temps.utils import format_balance, format_duration, format_hours
+
+console = Console(highlight=False)
+
+ACCENT = "#f97316"
+LABEL_STYLE = f"bold {ACCENT}"
+EVENT_LABELS = {
+    EventType.WORK: "Work",
+    EventType.VACATION: "Vacation",
+    EventType.PUBLIC_HOLIDAY: "Public Holiday",
+    EventType.SICK_LEAVE: "Sick Leave",
+    EventType.OVERTIME_COMPENSATION: "Overtime Comp.",
+}
+
+
+def title() -> Text:
+    return Text.assemble(
+        ("⏱ temps", f"bold {ACCENT}"), ("  simple time tracking", "bold"), (f" · v{__version__}", "dim")
+    )
+
+
+def screen(heading: str | None = None) -> None:
+    """Clears the terminal and prints the title and an optional section heading."""
+    console.clear()
+    console.print(title())
+    console.print()
+    if heading:
+        console.print(Text(f"→ {heading.upper()}", style="bold underline cyan"))
+        console.print()
+
+
+def success(message: str | Text) -> None:
+    console.print(Text.assemble(("✔ ", "bold green"), message))
+
+
+def failure(message: str | Text) -> None:
+    console.print(Text.assemble(("✗ ", "bold red"), message))
+
+
+def warning(message: str | Text) -> None:
+    console.print(Text.assemble(("→ ", "bold yellow"), message))
+
+
+@contextmanager
+def status(loading_text: str, success_text: str, failure_text: str) -> Generator[None, None, None]:
+    """
+    Shows a spinner while the wrapped block runs, then a success or failure line. Exceptions are re-raised.
+
+    Usage:
+    with status("Saving entry", "Saved entry", "Failed to save entry"):
+        do_work()
+    """
+    finished_successfully = False
+    try:
+        with console.status(Text(f"{loading_text}…"), spinner="dots", spinner_style=ACCENT):
+            yield
+        finished_successfully = True
+    finally:
+        if finished_successfully:
+            success(success_text)
+        else:
+            failure(failure_text)
+
+
+def balance_text(minutes: int) -> Text:
+    style = "bold green" if minutes > 0 else "bold red" if minutes < 0 else "bold"
+    return Text(format_balance(minutes), style=style)
+
+
+def file_link(path: Path) -> Text:
+    """A clickable (in terminals supporting OSC 8 hyperlinks) file path."""
+    return Text(str(path), style=Style(color="bright_green", bold=True, link=path.resolve().as_uri()))
+
+
+def _details_table() -> Table:
+    table = Table.grid(padding=(0, 3))
+    table.add_column(style=LABEL_STYLE, no_wrap=True)
+    table.add_column()
+    return table
+
+
+def _panel(content, heading: str) -> Panel:
+    return Panel(
+        content,
+        title=Text(f" {heading} ", style=f"bold {ACCENT}"),
+        title_align="left",
+        border_style=ACCENT,
+        box=box.ROUNDED,
+        padding=(1, 2),
+        expand=False,
+    )
+
+
+def format_date(day: date) -> str:
+    return f"{day:%A, %d %B %Y}"
+
+
+def entry_panel(entry: Entry, heading: str = "Entry") -> Panel:
+    table = _details_table()
+    table.add_row("Date", format_date(entry.date))
+    table.add_row("Type", str(entry.event_type))
+    if entry.event_type is EventType.WORK:
+        table.add_row(
+            "Time Overview",
+            f"{entry.clock_in} → {entry.clock_out} (incl. {format_duration(entry.break_time_minutes or 0)} break)",
+        )
+        worked = f"{format_duration(entry.actual_total_minutes)} / {format_duration(entry.expected_total_minutes)}"
+        if entry.expected_total_minutes:
+            worked += f" ({entry.actual_total_minutes / entry.expected_total_minutes * 100:.0f}%)"
+        table.add_row("Time Worked", worked)
+    if entry.day_balance_minutes is not None:
+        table.add_row("Balance", balance_text(entry.day_balance_minutes))
+    return _panel(table, heading)
+
+
+def config_panel(user_config: UserConfig) -> Panel:
+    table = _details_table()
+    table.add_row("Name", user_config.name)
+    table.add_row("Start Date", user_config.start_date.isoformat())
+    table.add_row("Weekly Work", f"{format_hours(user_config.weekly_work_minutes)}h")
+    table.add_row("Work Days", ", ".join(user_config.work_days))
+    table.add_row("Daily Break", format_duration(user_config.daily_break_minutes))
+    table.add_row(
+        "Expected per Day", f"{format_duration(user_config.expected_daily_total_minutes)} clocked (incl. break)"
+    )
+    return _panel(table, "Configuration")
+
+
+def stats_panel(stats: Stats, user_config: UserConfig) -> Panel:
+    table = _details_table()
+    table.add_row("User", Text(user_config.name, style="cyan"))
+    table.add_row(
+        "Total Entries",
+        Text.assemble(
+            (str(stats.total_entries), "green" if not stats.missing else ACCENT),
+            f" since {user_config.start_date.isoformat()}",
+        ),
+    )
+    table.add_row("Missing Entries", Text(str(len(stats.missing)), style="bold red" if stats.missing else ""))
+    table.add_row("", "")
+    for event_type in EventType:
+        table.add_row(
+            EVENT_LABELS[event_type],
+            f"{stats.counts[event_type]} ({stats.share(event_type):.0f}%)",
+        )
+    table.add_row("", "")
+    table.add_row("Total Balance", balance_text(stats.total_balance_minutes))
+    table.add_row("Total Time Worked", format_duration(stats.total_worked_minutes))
+    table.add_row("Total Time Expected", format_duration(stats.total_expected_minutes))
+    return _panel(table, "Stats")
+
+
+def missing_dates_text(dates: list[date]) -> Text:
+    text = Text()
+    for day in dates:
+        text.append(f"  - {day.isoformat()}", style="red")
+        text.append(f" ({day:%A})\n", style="dim")
+    return text
