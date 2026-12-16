@@ -18,7 +18,7 @@ uv run temps                # start the app (interactive, needs a terminal)
 - Tests must never touch them: the autouse fixture in `tests/conftest.py` points `TEMPS_HOME` to a temp directory; keep it. Resolve paths through the functions in `config.py` at call time, never at import time.
 - To try changes against real data, copy `res/` into a temp directory and run with `TEMPS_HOME=<that directory>`.
 - Keep the database schema (`config.TABLE_SCHEMA`) and the stored `event_type` values (`timesheet.EventType`) unchanged. A schema change needs an explicit, non-destructive migration.
-- `user_config.json` may contain keys temps does not use (e.g. `retirement_date`); they must survive saving. `expected_daily_total_minutes` is derived but still written for compatibility with v1.0.
+- `user_config.json` may contain keys temps does not use (e.g. `retirement_date`); they must survive saving. The optional `accent_color` key is only written once the user picked a color. `expected_daily_total_minutes` is derived but still written for compatibility with v1.0.
 - `backup.py` copies both files to `res/backups/<date>/` on startup. Its rotation must only ever delete directories named `YYYY-MM-DD` inside `res/backups/`.
 - Do not upgrade `duckdb` casually: a newer version may write a storage format older versions cannot read.
 
@@ -29,6 +29,7 @@ uv run temps                # start the app (interactive, needs a terminal)
 - Validators passed to InquirerPy must return a bool and never raise.
 - `temps in` / `out` / `status` must never prompt and must work without a terminal (shell prompts, menu bar tools).
 - A work entry without `clock_out` is "open" (clocked in). Open entries are excluded from balances and time totals; code summing entries must handle `actual_total_minutes` / `day_balance_minutes` being `None`.
+- The accent color is runtime state (`tui.set_accent`). Read `tui.ACCENT` at call time (and use `prompts.style()`), never copy it into module-level constants.
 - Use `cli.now()` / `cli.today()` instead of `datetime.now()` in workflows so tests can control the time.
 - Expected minutes are stored per entry. Editing an entry uses the entry's `expected_total_minutes_work_default` and break, not the current config.
 - `uv run main.py` is used by existing shell aliases; keep `main.py` as a thin wrapper around `temps.cli.main`.
