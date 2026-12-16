@@ -2,7 +2,15 @@ from datetime import date
 
 import pytest
 
-from temps.utils import format_balance, format_duration, format_hours, parse_clock, parse_date, parse_positive_number
+from temps.utils import (
+    format_balance,
+    format_duration,
+    format_hours,
+    parse_clock,
+    parse_date,
+    parse_hex_color,
+    parse_positive_number,
+)
 
 
 @pytest.mark.parametrize(
@@ -44,3 +52,10 @@ def test_format_balance_handles_negative_values():
 def test_format_hours():
     assert format_hours(2400) == "40"
     assert format_hours(2310) == "38.5"
+
+
+def test_parse_hex_color():
+    assert parse_hex_color("#F97316") == "#f97316"
+    assert parse_hex_color(" a855f7 ") == "#a855f7"
+    assert parse_hex_color("#fff") is None
+    assert parse_hex_color("orange") is None

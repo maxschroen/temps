@@ -9,17 +9,23 @@ from InquirerPy.separator import Separator
 from temps import config, tui
 from temps.timesheet import EventType
 from temps.user_config import UserConfig
-from temps.utils import format_hours, parse_clock, parse_date, parse_positive_number
+from temps.utils import format_hours, parse_clock, parse_date, parse_hex_color, parse_positive_number
 
-STYLE = {
-    "questionmark": f"{tui.ACCENT} bold",
-    "answermark": "#22c55e bold",
-    "answer": tui.ACCENT,
-    "pointer": f"{tui.ACCENT} bold",
-    "fuzzy_match": tui.ACCENT,
-    "instruction": "#6b7280",
-    "long_instruction": "#6b7280",
-}
+
+def style() -> dict:
+    """InquirerPy style, built at call time so a changed accent color applies immediately."""
+    return {
+        "questionmark": f"{tui.ACCENT} bold",
+        "answermark": "#22c55e bold",
+        "answer": tui.ACCENT,
+        "pointer": f"{tui.ACCENT} bold",
+        "fuzzy_match": tui.ACCENT,
+        "checkbox": tui.ACCENT,
+        "instruction": "#6b7280",
+        "long_instruction": "#6b7280",
+    }
+
+
 BACK_HINT = "Esc to go back to the menu"
 
 
@@ -36,6 +42,7 @@ class MenuAction(Enum):
     STATS_SHOW = "stats_show"
     STATS_EXPORT = "stats_export"
     CONFIG_EDIT = "config_edit"
+    CONFIG_ACCENT = "config_accent"
     EXIT = "exit"
 
 
@@ -54,7 +61,7 @@ def ask(question: dict, back: bool = True):
     if back:
         question["mandatory"] = False
         question["keybindings"] = {"skip": [{"key": "escape"}, {"key": "c-z"}]}
-    answer = prompt([question], style=STYLE, style_override=False)["answer"]
+    answer = prompt([question], style=style(), style_override=False)["answer"]
     if answer is None:
         raise GoBack
     return answer
@@ -84,6 +91,7 @@ def main_menu() -> MenuAction:
                 {"name": "Stats - Export", "value": MenuAction.STATS_EXPORT},
                 Separator(),
                 {"name": "Config - Edit", "value": MenuAction.CONFIG_EDIT},
+                {"name": "Config - Accent Color", "value": MenuAction.CONFIG_ACCENT},
                 Separator(),
                 {"name": "Exit", "value": MenuAction.EXIT},
             ],
@@ -171,6 +179,41 @@ def clock_times(clock_in: str | None = None, clock_out: str | None = None) -> tu
         }
     )
     return clock_in, clock_out
+
+
+CUSTOM_COLOR = "custom"
+
+
+def accent_color(current: str) -> str:
+    """Asks for an accent color: one of the predefined colors or a custom #rrggbb color."""
+    choices = [{"name": name, "value": color} for name, color in config.ACCENT_COLORS.items()]
+    choices.append({"name": "Custom (#rrggbb)", "value": CUSTOM_COLOR})
+    known = current.lower() in (color.lower() for color in config.ACCENT_COLORS.values())
+    choice = ask(
+        {
+            "type": "list",
+            "message": "Select an accent color:",
+            "choices": choices,
+            "default": current if known else CUSTOM_COLOR,
+            "border": True,
+            "show_cursor": False,
+            "max_height": "60%",
+            "long_instruction": BACK_HINT,
+        }
+    )
+    if choice != CUSTOM_COLOR:
+        return choice
+    return ask(
+        {
+            "type": "input",
+            "message": "Enter a color (#rrggbb):",
+            "default": "" if known else current,
+            "validate": lambda text: parse_hex_color(text) is not None,
+            "invalid_message": "Color must be a hex color like #f97316.",
+            "filter": parse_hex_color,
+            "long_instruction": BACK_HINT,
+        }
+    )
 
 
 def valid_name(text: str) -> bool:
@@ -269,5 +312,6 @@ def user_config(current: UserConfig | None = None) -> UserConfig:
         weekly_work_minutes=weekly_work_minutes,
         work_days=work_days,
         daily_break_minutes=daily_break_minutes,
+        accent_color=current.accent_color if current else None,
         extra=dict(current.extra) if current else {},
     )

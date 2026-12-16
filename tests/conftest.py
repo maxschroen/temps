@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from temps import config
+from temps import config, tui
 from temps.user_config import UserConfig
 
 
@@ -14,6 +14,12 @@ def isolated_home(tmp_path, monkeypatch):
     assert config.PROJECT_DIR not in config.db_path().parents
     assert config.PROJECT_DIR not in config.user_config_path().parents
     return home
+
+
+@pytest.fixture(autouse=True)
+def default_accent(monkeypatch):
+    """The accent color is module state: restore it after every test."""
+    monkeypatch.setattr(tui, "ACCENT", config.DEFAULT_ACCENT_COLOR)
 
 
 @pytest.fixture

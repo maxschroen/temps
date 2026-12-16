@@ -37,6 +37,9 @@ This tool has certain limitations due to the way it was designed to accomodate m
 
 ## Changelog
 
+#### v1.3.0
+- "Config - Accent Color": pick the highlight color of the UI from 13 colors or enter your own `#rrggbb` color, with a live preview
+
 #### v1.2.0
 - Dashboard above the main menu: total balance with a 12-week trend, progress of the current week, today's status and warnings for missing entries / forgotten clock outs
 - Punch clock commands: `temps in`, `temps out` (optionally with a `HH:MM` time) and `temps status` (`--short` for a single line, e.g. for shell prompts)

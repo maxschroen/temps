@@ -72,3 +72,17 @@ def test_status_command_prints_dashboard(user_cfg, monkeypatch, capsys):
     assert cli.main(["status"]) == 0
     out = capsys.readouterr().out
     assert "This Week" in out and "Balance" in out
+
+
+def test_accent_palette_marks_selected_color():
+    text = tui.accent_palette("#8B5CF6").plain
+    assert "▸ ████ Violet" in text and "Orange" in text
+
+
+def test_set_accent_changes_rendered_colors(user_cfg):
+    tui.set_accent("#ec4899")
+    console = Console(width=110, record=True, color_system="truecolor")
+    console.print(tui.dashboard([], user_cfg, datetime(2025, 6, 2, 7, 0)))
+    assert "236;72;153" in console.export_text(styles=True)  # #ec4899
+    tui.set_accent(None)
+    assert tui.ACCENT == "#f97316"

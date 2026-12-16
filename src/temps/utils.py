@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime
 
 CLOCK_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+HEX_COLOR_PATTERN = re.compile(r"^#?([0-9a-fA-F]{6})$")
 
 
 def parse_clock(text: str) -> int | None:
@@ -20,6 +21,20 @@ def parse_clock(text: str) -> int | None:
     if match is None:
         return None
     return int(match.group(1)) * 60 + int(match.group(2))
+
+
+def parse_hex_color(text: str) -> str | None:
+    """
+    Parses a hex color.
+
+    Args:
+    text (str): Color, e.g. "#F97316" or "f97316".
+
+    Returns:
+    color (str | None): Normalized color (lowercase, leading "#"), or None if the text is not a 6 digit hex color.
+    """
+    match = HEX_COLOR_PATTERN.match(text.strip())
+    return f"#{match.group(1).lower()}" if match else None
 
 
 def parse_date(text: str) -> date | None:

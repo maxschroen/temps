@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from rich.console import Console
 
-from temps import cli, database, prompts, timesheet, tui, user_config
+from temps import cli, config, database, prompts, timesheet, tui, user_config
 from temps.timesheet import EventType
 
 
@@ -27,7 +27,16 @@ def answers(monkeypatch):
             raise prompts.GoBack
         return value
 
-    for name in ("entry_date", "entry_dates", "event_type", "clock_times", "confirm", "main_menu", "user_config"):
+    for name in (
+        "entry_date",
+        "entry_dates",
+        "event_type",
+        "clock_times",
+        "confirm",
+        "main_menu",
+        "user_config",
+        "accent_color",
+    ):
         monkeypatch.setattr(prompts, name, answer)
     return queue
 
@@ -166,3 +175,38 @@ def test_fill_missing_can_be_declined(user_cfg, console, answers, monkeypatch):
     answers += [[date(2025, 5, 1), date(2025, 5, 2)], EventType.VACATION, False]
     cli.fill_missing(user_cfg)
     assert database.fetch_entries() == []
+
+
+def test_accent_color_is_saved_and_applied(user_cfg, console, answers):
+    database.initialize()
+    user_config.save(user_cfg)
+    answers += ["#8b5cf6", True]
+    updated = cli.edit_accent_color(user_cfg)
+    assert updated.accent_color == "#8b5cf6" and tui.ACCENT == "#8b5cf6"
+    assert user_config.load().accent_color == "#8b5cf6"
+    assert prompts.style()["pointer"] == "#8b5cf6 bold"
+
+
+def test_declined_accent_color_is_reverted(user_cfg, console, answers):
+    database.initialize()
+    user_config.save(user_cfg)
+    answers += ["#ec4899", False]
+    assert cli.edit_accent_color(user_cfg) == user_cfg
+    assert tui.ACCENT == config.DEFAULT_ACCENT_COLOR
+    assert user_config.load().accent_color is None
+
+
+def test_startup_applies_saved_accent_color(user_cfg, console):
+    user_cfg.accent_color = "#10b981"
+    user_config.save(user_cfg)
+    cli.startup()
+    assert tui.ACCENT == "#10b981"
+
+
+def test_editing_config_keeps_accent_color(user_cfg, console, answers):
+    user_cfg.accent_color = "#10b981"
+    user_config.save(user_cfg)
+    changed = user_config.load()
+    changed.daily_break_minutes = 30
+    answers += [True, changed]
+    assert cli.edit_config(user_cfg).accent_color == "#10b981"
