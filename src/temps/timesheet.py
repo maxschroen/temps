@@ -48,6 +48,28 @@ class Entry:
     def day_of_week(self) -> str:
         return self.date.strftime("%A")
 
+    @property
+    def is_open(self) -> bool:
+        """True for a work entry that is clocked in but not clocked out yet."""
+        return self.event_type is EventType.WORK and self.clock_out is None
+
+    def worked_minutes(self, now: datetime) -> int:
+        """Minutes clocked so far: the actual minutes, or for an open entry of today the minutes since clock in."""
+        if not self.is_open:
+            return self.actual_total_minutes or 0
+        if now.date() != self.date:
+            return 0
+        return max(now.hour * 60 + now.minute - (parse_clock(self.clock_in) or 0), 0)
+
+    @property
+    def leave_at(self) -> str | None:
+        """HH:MM at which a work entry reaches a balance of ±0, or None if that is after midnight."""
+        start = parse_clock(self.clock_in or "")
+        if self.event_type is not EventType.WORK or start is None or self.expected_total_minutes is None:
+            return None
+        end = start + self.expected_total_minutes
+        return f"{end // 60:02}:{end % 60:02}" if end < 24 * 60 else None
+
 
 def minutes_between(clock_in: str, clock_out: str) -> int:
     """
@@ -82,7 +104,7 @@ def build_entry(
     work_default_minutes (int): Expected minutes of a regular work day, including the break.
     break_minutes (int): Break minutes included in work_default_minutes (stored for work entries only).
     clock_in (str | None): HH:MM clock in time, required for work entries.
-    clock_out (str | None): HH:MM clock out time, required for work entries.
+    clock_out (str | None): HH:MM clock out time. Without it, a work entry is "open" (clocked in, no balance yet).
     base (Entry | None): Existing entry that is being edited (keeps its uuid and creation timestamp).
 
     Returns:
@@ -92,13 +114,14 @@ def build_entry(
     if base is not None:
         entry.uuid, entry.created_at = base.uuid, base.created_at
     if event_type is EventType.WORK:
-        if clock_in is None or clock_out is None:
-            raise ValueError("Work entries need a clock in and a clock out time")
+        if clock_in is None or parse_clock(clock_in) is None:
+            raise ValueError(f"Work entries need a valid clock in time, got {clock_in!r}")
         entry.clock_in, entry.clock_out = clock_in, clock_out
         entry.break_time_minutes = break_minutes
         entry.expected_total_minutes = work_default_minutes
-        entry.actual_total_minutes = minutes_between(clock_in, clock_out)
-        entry.day_balance_minutes = entry.actual_total_minutes - work_default_minutes
+        if clock_out is not None:
+            entry.actual_total_minutes = minutes_between(clock_in, clock_out)
+            entry.day_balance_minutes = entry.actual_total_minutes - work_default_minutes
     elif event_type is EventType.OVERTIME_COMPENSATION:
         # A day off paid with overtime costs one full work day
         entry.expected_total_minutes = work_default_minutes
@@ -162,6 +185,97 @@ def missing_dates(user_config: UserConfig, existing: set[date], today: date) -> 
     return [day for day in candidates if day.strftime("%A") in user_config.work_days and day not in existing]
 
 
+class PunchClockError(Exception):
+    """Raised when clocking in / out is not possible (e.g. already clocked in, no work day)."""
+
+
+def entry_for(entries: list[Entry], day: date) -> Entry | None:
+    return next((entry for entry in entries if entry.date == day), None)
+
+
+def clock_in(entries: list[Entry], user_config: UserConfig, day: date, time: str) -> Entry:
+    """
+    Creates an open work entry for `day`, clocked in at `time`.
+
+    Raises:
+    PunchClockError: If the day is not a work day or already has an entry.
+    """
+    existing = entry_for(entries, day)
+    if existing is not None and existing.is_open:
+        raise PunchClockError(f"Already clocked in since {existing.clock_in}.")
+    if existing is not None:
+        raise PunchClockError(f"There already is an entry for {day.isoformat()} ({existing.event_type}).")
+    if day.strftime("%A") not in user_config.work_days:
+        raise PunchClockError(f"{day:%A} is not one of your work days.")
+    return new_entry(day, EventType.WORK, user_config, clock_in=time)
+
+
+def clock_out(entries: list[Entry], user_config: UserConfig, day: date, time: str) -> Entry:
+    """
+    Completes the open work entry of `day` with clock out time `time`.
+
+    Raises:
+    PunchClockError: If there is no open entry for the day or the time is not after the clock in time.
+    """
+    existing = entry_for(entries, day)
+    if existing is None or not existing.is_open:
+        raise PunchClockError(f"You are not clocked in on {day.isoformat()}.")
+    try:
+        return edited_entry(existing, EventType.WORK, user_config, existing.clock_in, time)
+    except ValueError as e:
+        raise PunchClockError(f"{e}.") from e
+
+
+def stale_open_entries(entries: list[Entry], today: date) -> list[Entry]:
+    """Open entries of past days (clocked in, but forgot to clock out)."""
+    return [entry for entry in entries if entry.is_open and entry.date < today]
+
+
+def week_progress(entries: list[Entry], user_config: UserConfig, now: datetime) -> tuple[int, int]:
+    """
+    Returns (clocked minutes, target minutes) for the current week (Monday - Sunday), including the time since
+    clocking in for an open entry of today. Work days without an entry count with the default expected minutes;
+    days off (vacation, holidays, sick leave, overtime compensation) do not count towards the target.
+    """
+    monday = now.date() - timedelta(days=now.weekday())
+    week = [monday + timedelta(days=offset) for offset in range(7)]
+    by_date = {entry.date: entry for entry in entries if monday <= entry.date <= week[-1]}
+    worked = sum(entry.worked_minutes(now) for entry in by_date.values() if entry.event_type is EventType.WORK)
+    target = 0
+    for day in week:
+        entry = by_date.get(day)
+        if entry is None:
+            if day.strftime("%A") in user_config.work_days:
+                target += round(user_config.expected_daily_total_minutes)
+        elif entry.event_type is EventType.WORK:
+            target += entry.expected_total_minutes or 0
+    return worked, target
+
+
+def balance_trend(entries: list[Entry], today: date, weeks: int = 12) -> list[int]:
+    """Cumulative balance at the end of each of the last `weeks` weeks (the last value is the current balance)."""
+    current_sunday = today + timedelta(days=6 - today.weekday())
+    ends = [current_sunday - timedelta(weeks=offset) for offset in reversed(range(weeks))]
+    closed = [entry for entry in entries if not entry.is_open]
+    return [sum(entry.day_balance_minutes or 0 for entry in closed if entry.date <= end) for end in ends]
+
+
+def usual_times(entries: list[Entry], recent: int = 40) -> tuple[str | None, str | None]:
+    """
+    Returns the most common clock in and clock out time of the most recent completed work entries, used as
+    defaults for new entries. (None, None) if there are no work entries yet.
+    """
+    work = sorted(
+        (entry for entry in entries if entry.event_type is EventType.WORK and entry.clock_in and entry.clock_out),
+        key=lambda entry: entry.date,
+    )[-recent:]
+    if not work:
+        return None, None
+    clock_in = Counter(entry.clock_in for entry in work).most_common(1)[0][0]
+    clock_out = Counter(entry.clock_out for entry in work).most_common(1)[0][0]
+    return clock_in, clock_out
+
+
 @dataclass
 class Stats:
     total_entries: int
@@ -177,13 +291,17 @@ class Stats:
 
 
 def summarize(entries: list[Entry], user_config: UserConfig, today: date) -> Stats:
-    """Computes the statistics shown on the stats screen and in the export."""
+    """
+    Computes the statistics shown on the stats screen and in the export. Open entries (clocked in, not yet
+    clocked out) count as entries, but not towards the time totals and the balance.
+    """
     counter = Counter(entry.event_type for entry in entries)
+    closed = [entry for entry in entries if not entry.is_open]
     return Stats(
         total_entries=len(entries),
         missing=missing_dates(user_config, {entry.date for entry in entries}, today),
         counts={event_type: counter.get(event_type, 0) for event_type in EventType},
-        total_balance_minutes=sum(entry.day_balance_minutes or 0 for entry in entries),
-        total_worked_minutes=sum(entry.actual_total_minutes or 0 for entry in entries),
-        total_expected_minutes=sum(entry.expected_total_minutes or 0 for entry in entries),
+        total_balance_minutes=sum(entry.day_balance_minutes or 0 for entry in closed),
+        total_worked_minutes=sum(entry.actual_total_minutes or 0 for entry in closed),
+        total_expected_minutes=sum(entry.expected_total_minutes or 0 for entry in closed),
     )

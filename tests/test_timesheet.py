@@ -98,3 +98,16 @@ def test_summarize_without_entries(user_cfg):
     stats = timesheet.summarize([], user_cfg, today=date(2025, 5, 2))
     assert stats.total_entries == 0 and stats.share(EventType.WORK) == 0
     assert len(stats.missing) == 2
+
+
+def test_usual_times_uses_the_most_common_recent_times(user_cfg):
+    assert timesheet.usual_times([]) == (None, None)
+    times = [("08:00", "17:00"), ("08:30", "17:00"), ("08:30", "17:15"), ("08:30", "17:00")]
+    entries = [
+        timesheet.new_entry(date(2025, 6, 2 + offset), EventType.WORK, user_cfg, clock_in, clock_out)
+        for offset, (clock_in, clock_out) in enumerate(times)
+    ]
+    entries.append(timesheet.new_entry(date(2025, 6, 9), EventType.VACATION, user_cfg))
+    assert timesheet.usual_times(entries) == ("08:30", "17:00")
+    assert timesheet.usual_times(entries, recent=1) == ("08:30", "17:00")
+    assert timesheet.usual_times(entries[:1]) == ("08:00", "17:00")

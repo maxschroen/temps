@@ -119,12 +119,36 @@ def _values(entry: Entry) -> list:
 
 def insert_entry(entry: Entry) -> None:
     """Inserts a new entry. Raises DatabaseError if there already is an entry for the date."""
+    insert_entries([entry])
+
+
+def insert_entries(entries: list[Entry]) -> None:
+    """
+    Inserts new entries in a single transaction: either all of them are added or none.
+    Raises DatabaseError if there already is an entry for one of the dates.
+    """
     query = f"""
         INSERT INTO {config.TABLE_NAME} ({", ".join(COLUMNS)})
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     """
     with connect() as connection:
-        connection.execute(query, [entry.uuid, *_values(entry)])
+        connection.begin()
+        try:
+            for entry in entries:
+                connection.execute(query, [entry.uuid, *_values(entry)])
+        except BaseException:
+            connection.rollback()
+            raise
+        connection.commit()
+
+
+def delete_entry(entry: Entry) -> None:
+    """Deletes an entry (matched by uuid). Raises DatabaseError if the entry does not exist."""
+    query = f"DELETE FROM {config.TABLE_NAME} WHERE uuid = ? RETURNING uuid"
+    with connect() as connection:
+        deleted = connection.execute(query, [entry.uuid]).fetchall()
+    if not deleted:
+        raise DatabaseError(f"Entry {entry.date} does not exist (anymore).")
 
 
 def update_entry(entry: Entry) -> None:

@@ -37,6 +37,14 @@ This tool has certain limitations due to the way it was designed to accomodate m
 
 ## Changelog
 
+#### v1.2.0
+- Dashboard above the main menu: total balance with a 12-week trend, progress of the current week, today's status and warnings for missing entries / forgotten clock outs
+- Punch clock commands: `temps in`, `temps out` (optionally with a `HH:MM` time) and `temps status` (`--short` for a single line, e.g. for shell prompts)
+- "Entry - Fill Missing": add the same type (and times) for many missing days at once, e.g. a whole vacation
+- New entries suggest your usual clock in / clock out times
+- "Entry - Delete" to remove entries
+- Automatic daily backups of the database and the config in `res/backups/` (the newest 14 are kept)
+
 #### v1.1.0
 - Restructured into a `temps` package (`src/temps/`) with tests; run it via `uv run temps` (`uv run main.py` keeps working)
 - New terminal UI based on [rich](https://github.com/Textualize/rich); press `Esc` in any workflow to go back to the main menu
@@ -95,6 +103,18 @@ uv run temps
 
 The script will give you prompts to walk you through the process.
 
+### Punch Clock Commands
+Instead of entering times afterwards, you can clock in and out as you go:
+
+```bash
+uv run temps in            # clock in now (or: temps in 08:15)
+uv run temps out           # clock out now (or: temps out 17:30)
+uv run temps status        # dashboard: balance, this week, today
+uv run temps status -s     # one line: ⏱ +61h 30min · in since 08:05 · leave 16:50
+```
+
+These commands never prompt, so `temps status -s` can also be used in a shell prompt or a menu bar tool.
+
 ### Shortcut
 In case you want to make the utility available via a one-word command, follow these instructions.
 
@@ -114,6 +134,8 @@ Existing aliases using `main.py` keep working.
 - **Entries**: one per day. A work entry stores clock in / clock out; the break is accounted for by expecting more time at work (40h / 5 days + 45min break = 8h 45min between clock in and clock out), not by subtracting it from the clocked time.
 - **Balance**: work days count `clocked - expected`, overtime compensation days count `-expected`, vacation / holidays / sick leave are neutral. Every entry stores its own expected minutes, so changing the configuration never changes past entries.
 - **Missing entries**: configured work days between the start date and today without an entry.
+- **Clocked in**: `temps in` creates today's work entry without a clock out time. It counts towards the balance once you clock out (`temps out` or "Entry - Edit").
+- **Backups**: on every start (at most once per day) the database and the config are copied to `res/backups/<date>/`; the newest 14 backups are kept. To restore one, quit temps and copy the files back into `res/`.
 - **Data**: `res/temps.duckdb` (entries) and `res/user_config.json` (configuration) in the repository folder, both gitignored. Exports go to `out/`, error logs of unexpected errors to `logs/`. Set `TEMPS_HOME` to use a different folder containing `res/`, `out/` and `logs/`.
 
 ### Project Structure
@@ -122,7 +144,8 @@ src/temps/
 ├── cli.py          # startup, main menu and workflows; turns errors into messages and exit codes
 ├── prompts.py      # InquirerPy prompts and input validation
 ├── tui.py          # rich output: title, spinners, entry / config / stats panels
-├── timesheet.py    # domain logic: entries, balances, missing dates, stats
+├── timesheet.py    # domain logic: entries, balances, punch clock, missing dates, stats
+├── backup.py       # daily backups of res/
 ├── database.py     # DuckDB persistence and schema validation
 ├── user_config.py  # user configuration (JSON)
 ├── export.py       # Excel timesheet export
