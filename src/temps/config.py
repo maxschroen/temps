@@ -11,6 +11,24 @@ DB_FILE_NAME = "temps.duckdb"
 USER_CONFIG_FILE_NAME = "user_config.json"
 TABLE_NAME = "times"
 
+# Accent colors offered in "Config - Accent Color" (any other #rrggbb color can be entered as custom color)
+ACCENT_COLORS = {
+    "Orange": "#f97316",
+    "Amber": "#f59e0b",
+    "Lime": "#84cc16",
+    "Emerald": "#10b981",
+    "Teal": "#14b8a6",
+    "Cyan": "#06b6d4",
+    "Sky": "#0ea5e9",
+    "Blue": "#3b82f6",
+    "Indigo": "#6366f1",
+    "Violet": "#8b5cf6",
+    "Purple": "#a855f7",
+    "Pink": "#ec4899",
+    "Rose": "#f43f5e",
+}
+DEFAULT_ACCENT_COLOR = ACCENT_COLORS["Orange"]
+
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MINUTES_PER_DAY = 24 * 60
 

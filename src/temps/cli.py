@@ -3,6 +3,7 @@
 import argparse
 import sys
 import traceback
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -85,7 +86,9 @@ def startup() -> UserConfig:
         tui.success("Created user configuration.")
         prompts.press_enter()
     with tui.status("Loading user configuration", "Loaded user configuration", "Failed to load user configuration"):
-        return user_config.load()
+        cfg = user_config.load()
+    tui.set_accent(cfg.accent_color)
+    return cfg
 
 
 def load_entries() -> list[timesheet.Entry]:
@@ -241,6 +244,25 @@ def edit_config(cfg: UserConfig) -> UserConfig:
     return updated
 
 
+def edit_accent_color(cfg: UserConfig) -> UserConfig:
+    """Lets the user pick a highlight color with a live preview. Returns the (possibly updated) config."""
+    tui.screen("Accent color")
+    tui.console.print(tui.accent_palette(tui.ACCENT))
+    tui.console.print()
+    color = prompts.accent_color(tui.ACCENT)
+    previous = tui.ACCENT
+    tui.set_accent(color)
+    tui.screen("Accent color")
+    tui.console.print(tui.dashboard(database.fetch_entries(), cfg, now()))
+    if not prompts.confirm("Use this color?", default=True):
+        tui.set_accent(previous)
+        return cfg
+    updated = replace(cfg, accent_color=color)
+    with tui.status("Saving accent color", "Saved accent color", "Failed to save accent color"):
+        user_config.save(updated)
+    return updated
+
+
 def run_menu(cfg: UserConfig) -> None:
     """Shows the main menu until the user exits. Esc inside a workflow returns to the menu."""
     while True:
@@ -265,6 +287,8 @@ def run_menu(cfg: UserConfig) -> None:
                     export_stats(cfg)
                 case prompts.MenuAction.CONFIG_EDIT:
                     cfg = edit_config(cfg)
+                case prompts.MenuAction.CONFIG_ACCENT:
+                    cfg = edit_accent_color(cfg)
                 case prompts.MenuAction.EXIT:
                     return
         except prompts.GoBack:
@@ -277,7 +301,9 @@ def prepare_quietly() -> UserConfig:
     database.initialize()
     if not user_config.exists():
         raise user_config.ConfigError("No user config yet. Run `temps` once to set it up.")
-    return user_config.load()
+    cfg = user_config.load()
+    tui.set_accent(cfg.accent_color)
+    return cfg
 
 
 def print_status(cfg: UserConfig, entries: list[timesheet.Entry], short: bool) -> None:

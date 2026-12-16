@@ -72,3 +72,18 @@ def test_invalid_json_is_reported():
 def test_work_days_are_kept_in_week_order():
     write(LEGACY_FILE | {"work_days": ["Friday", "Monday"]})
     assert user_config.load().work_days == ["Monday", "Friday"]
+
+
+def test_accent_color_roundtrip():
+    write(LEGACY_FILE | {"accent_color": "#8B5CF6"})
+    cfg = user_config.load()
+    assert cfg.accent_color == "#8b5cf6" and "accent_color" not in cfg.extra
+    user_config.save(cfg)
+    saved = json.loads(config.user_config_path().read_text(encoding="utf-8"))
+    assert saved["accent_color"] == "#8b5cf6" and saved["retirement_date"] == "2066-05-01"
+
+
+def test_invalid_accent_color_is_reported():
+    write(LEGACY_FILE | {"accent_color": "orange"})
+    with pytest.raises(ConfigError, match="accent color"):
+        user_config.load()

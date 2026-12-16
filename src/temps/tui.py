@@ -12,7 +12,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from temps import __version__
+from temps import __version__, config
 from temps.timesheet import (
     Entry,
     EventType,
@@ -28,8 +28,8 @@ from temps.utils import format_balance, format_duration, format_hours
 
 console = Console(highlight=False)
 
-ACCENT = "#f97316"
-LABEL_STYLE = f"bold {ACCENT}"
+# Highlight color of the whole UI; changed at runtime via set_accent, so always read it at call time
+ACCENT = config.DEFAULT_ACCENT_COLOR
 EVENT_LABELS = {
     EventType.WORK: "Work",
     EventType.VACATION: "Vacation",
@@ -37,6 +37,24 @@ EVENT_LABELS = {
     EventType.SICK_LEAVE: "Sick Leave",
     EventType.OVERTIME_COMPENSATION: "Overtime Comp.",
 }
+
+
+def set_accent(color: str | None) -> None:
+    """Sets the highlight color (#rrggbb). None restores the default color."""
+    global ACCENT
+    ACCENT = color or config.DEFAULT_ACCENT_COLOR
+
+
+def accent_palette(selected: str) -> Text:
+    """Color swatches of all predefined accent colors, the selected one marked."""
+    text = Text()
+    for index, (name, color) in enumerate(config.ACCENT_COLORS.items()):
+        marker = "▸" if color.lower() == selected.lower() else " "
+        text.append(f"{marker} ", style=f"bold {color}")
+        text.append("████ ", style=color)
+        text.append(f"{name:<10}", style=f"bold {color}" if marker != " " else color)
+        text.append("\n" if index % 4 == 3 else "  ")
+    return text
 
 
 def title() -> Text:
@@ -100,7 +118,7 @@ def file_link(path: Path) -> Text:
 
 def _details_table() -> Table:
     table = Table.grid(padding=(0, 3))
-    table.add_column(style=LABEL_STYLE, no_wrap=True)
+    table.add_column(style=f"bold {ACCENT}", no_wrap=True)
     table.add_column()
     return table
 
@@ -151,6 +169,9 @@ def config_panel(user_config: UserConfig) -> Panel:
     table.add_row("Weekly Work", f"{format_hours(user_config.weekly_work_minutes)}h")
     table.add_row("Work Days", ", ".join(user_config.work_days))
     table.add_row("Daily Break", format_duration(user_config.daily_break_minutes))
+    color = user_config.accent_color or config.DEFAULT_ACCENT_COLOR
+    color_name = next((name for name, value in config.ACCENT_COLORS.items() if value == color), color)
+    table.add_row("Accent Color", Text.assemble(("████ ", color), color_name))
     table.add_row(
         "Expected per Day", f"{format_duration(user_config.expected_daily_total_minutes)} clocked (incl. break)"
     )
